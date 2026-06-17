@@ -1,0 +1,62 @@
+services:
+  luna-server:
+    build: .
+    container_name: luna-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      DATABASE_URL: sqlite:///data/luna.db?mode=rwc
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      BIND_ADDR: 0.0.0.0:8080
+      RUST_LOG: luna_server=info
+    volumes:
+      - luna-data:/data
+    networks:
+      - luna-net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: luna-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    environment:
+      LUNA_DOMAIN: ${LUNA_DOMAIN:-localhost}
+    networks:
+      - luna-net
+    depends_on:
+      - luna-server
+
+  # Optional: encrypted backup sidecar
+  backup:
+    image: alpine:3.21
+    container_name: luna-backup
+    restart: unless-stopped
+    volumes:
+      - luna-data:/data:ro
+      - luna-backups:/backups
+      - ./deploy/backup.sh:/backup.sh:ro
+    environment:
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE must be set}
+      BACKUP_INTERVAL: ${BACKUP_INTERVAL:-86400}
+    entrypoint: ["/bin/sh", "-c", "while true; do /backup.sh; sleep $$BACKUP_INTERVAL; done"]
+    networks:
+      - luna-net
+    depends_on:
+      - luna-server
+
+volumes:
+  luna-data:
+  caddy-data:
+  caddy-config:
+  luna-backups:
+
+networks:
+  luna-net:
+    driver: bridge
